@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Retirement Calculator</title>
+  <style>
+    :root{font-family:Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial;}
+    body{max-width:980px;margin:28px auto;padding:18px;background:#f7fafc;color:#0f172a}
+    h1{font-size:22px;margin-bottom:6px}
+    .card{background:white;border-radius:12px;box-shadow:0 6px 18px rgba(2,6,23,0.06);padding:18px;margin-bottom:18px}
+    label{display:block;font-size:13px;margin-bottom:6px}
+    input[type=number], input[type=range], select{width:100%;padding:8px;border-radius:8px;border:1px solid #e6eef6;font-size:14px}
+    .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+    .row{display:flex;gap:8px;align-items:center}
+    button{background:#0ea5a4;border:none;color:white;padding:10px 14px;border-radius:10px;cursor:pointer}
+    .muted{color:#64748b;font-size:13px}
+    table{width:100%;border-collapse:collapse}
+    th,td{padding:8px;border-bottom:1px solid #eef2f7;text-align:right;font-size:13px}
+    th{text-align:left}
+    .result-big{font-size:20px;font-weight:700}
+    .small{font-size:12px;color:#475569}
+    .controls{display:flex;gap:8px}
+    @media (max-width:720px){.grid{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <h1>Retirement Calculator</h1>
+  <div class="card">
+    <div class="grid">
+      <div>
+        <label>Current age</label>
+        <input id="currentAge" type="number" value="30" min="18" max="100">
+      </div>
+      <div>
+        <label>Planned retirement age</label>
+        <input id="retireAge" type="number" value="60" min="40" max="100">
+      </div>
+      <div>
+        <label>Current savings (lump sum)</label>
+        <input id="currentSavings" type="number" value="20000" min="0">
+      </div>
+      <div>
+        <label>Monthly contribution</label>
+        <input id="monthlyContribution" type="number" value="500" min="0">
+      </div>
+      <div>
+        <label>Expected annual return (pre-retirement %)</label>
+        <input id="annualReturn" type="number" value="6" step="0.1" min="-5" max="20">
+      </div>
+      <div>
+        <label>Expected annual inflation (%)</label>
+        <input id="inflation" type="number" value="2.5" step="0.1" min="0" max="10">
+      </div>
+      <div>
+        <label>Desired annual retirement income (in today's money)</label>
+        <input id="desiredIncome" type="number" value="30000" min="0">
+      </div>
+      <div>
+        <label>Safe withdrawal rate at retirement (%)</label>
+        <input id="withdrawalRate" type="number" value="4" step="0.1" min="1" max="10">
+      </div>
+    </div>
+    <div style="margin-top:12px;display:flex;gap:8px;align-items:center">
+      <button id="calc">Calculate</button>
+      <button id="reset">Reset</button>
+      <div style="margin-left:auto;text-align:right">
+        <div class="muted">Projected at retirement</div>
+        <div id="projectedValue" class="result-big">—</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div style="display:flex;gap:16px;align-items:center">
+      <div style="flex:1">
+        <div class="small">Required nest egg to fund desired income</div>
+        <div id="requiredEgg" class="result-big">—</div>
+        <div class="muted">(uses inflation-adjusted desired income and withdrawal rate)</div>
+      </div>
+      <div style="flex:1">
+        <div class="small">Shortfall / Surplus at retirement</div>
+        <div id="gap" class="result-big">—</div>
+        <div class="muted">positive = surplus, negative = shortfall</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top:0">Year-by-year projection</h3>
+    <div id="tableWrap" style="max-height:360px;overflow:auto">
+      <table id="projTable">
+        <thead><tr><th>Year</th><th>Age</th><th>Start balance</th><th>Contributions (year)</th><th>Return</th><th>End balance</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    function fmt(x){return x.toLocaleString(undefined,{maximumFractionDigits:0})}
+
+    function calcEverything(){
+      const currentAge = Number(document.getElementById('currentAge').value);
+      const retireAge = Number(document.getElementById('retireAge').value);
+      const currentSavings = Number(document.getElementById('currentSavings').value);
+      const monthly = Number(document.getElementById('monthlyContribution').value);
+      const annualReturn = Number(document.getElementById('annualReturn').value)/100;
+      const inflation = Number(document.getElementById('inflation').value)/100;
+      const desiredIncomeToday = Number(document.getElementById('desiredIncome').value);
+      const withdrawalRate = Number(document.getElementById('withdrawalRate').value)/100;
+
+      const years = Math.max(0, retireAge - currentAge);
+      const months = years*12;
+
+      // monthly rate
+      const r_m = Math.pow(1+annualReturn,1/12)-1;
+
+      // Future value of lump sum
+      const fv_lump = currentSavings * Math.pow(1+annualReturn, years);
+
+      // Future value of monthly series (ordinary annuity) - contributions at end of each month
+      const fv_series = monthly * ( (Math.pow(1+r_m, months) - 1) / r_m );
+
+      const projected = fv_lump + fv_series;
+
+      // Desired income adjusted for inflation
+      const desiredAtRetire = desiredIncomeToday * Math.pow(1+inflation, years);
+
+      // Required nest egg = desiredAtRetire / withdrawalRate
+      const requiredEgg = withdrawalRate > 0 ? desiredAtRetire / withdrawalRate : Infinity;
+
+      const gap = projected - requiredEgg;
+
+      document.getElementById('projectedValue').innerText = fmt(projected);
+      document.getElementById('requiredEgg').innerText = fmt(requiredEgg);
+      document.getElementById('gap').innerText = (gap>=0?'+':'-') + fmt(Math.abs(gap));
+
+      // Build projection table year-by-year (annualized) - conservative: assume contributions monthly but summarize yearly
+      const tbody = document.querySelector('#projTable tbody');
+      tbody.innerHTML='';
+      let balance = currentSavings;
+      for(let y=0;y<=years;y++){
+        const age = currentAge + y;
+        const startBalance = balance;
+        // contributions this year
+        let contribThisYear = monthly * 12;
+        if(y===0){
+          // include months until year-end or assume full year? we assume full-year contributions for simplicity
+        }
+        // year's return (approx) on start + half of contributions (approx)
+        const yearReturn = startBalance * annualReturn + contribThisYear * annualReturn * 0.5;
+        const endBalance = startBalance + contribThisYear + yearReturn;
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td>${new Date().getFullYear()+y}</td><td>${age}</td><td>${fmt(startBalance)}</td><td>${fmt(contribThisYear)}</td><td>${fmt(yearReturn)}</td><td>${fmt(endBalance)}</td>`;
+        tbody.appendChild(tr);
+        balance = endBalance;
+      }
+
+      // small validation warnings
+      if(retireAge<=currentAge){alert('Retirement age must be greater than current age.');}
+    }
+
+    document.getElementById('calc').addEventListener('click', calcEverything);
+    document.getElementById('reset').addEventListener('click', ()=>{document.getElementById('currentAge').value=30;document.getElementById('retireAge').value=60;document.getElementById('currentSavings').value=20000;document.getElementById('monthlyContribution').value=500;document.getElementById('annualReturn').value=6;document.getElementById('inflation').value=2.5;document.getElementById('desiredIncome').value=30000;document.getElementById('withdrawalRate').value=4;document.getElementById('projectedValue').innerText='—';document.getElementById('requiredEgg').innerText='—';document.getElementById('gap').innerText='—';document.querySelector('#projTable tbody').innerHTML='';});
+
+    // calculate once on load
+    calcEverything();
+  </script>
+</body>
+</html>
